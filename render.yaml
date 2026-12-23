@@ -1,0 +1,93 @@
+# Render Blueprint for Distributed Job Queue & Worker System (QueueOps)
+# Deploy via: Render Dashboard -> New -> Blueprint -> connect this GitHub repo.
+#
+# By default this Blueprint deploys on Render's Free tier using:
+#   - 1 Managed PostgreSQL database (free plan)
+#   - 1 Web Service running the REST API + Ops Dashboard + embedded workers
+#
+# To scale workers horizontally as dedicated Background Worker services on a paid
+# Render plan, set RUN_EMBEDDED_WORKERS to "false" on queueops-api and uncomment
+# the queueops-worker service block below.
+
+databases:
+  - name: queueops-db
+    databaseName: jobqueue
+    user: queue
+    plan: free
+    region: oregon
+
+services:
+  - type: web
+    name: queueops-api
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install --omit=dev --no-audit --no-fund pg@^8.13.1 && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 22.16.0
+      - key: STORE_DRIVER
+        value: postgres
+      - key: DATABASE_URL
+        fromDatabase:
+          name: queueops-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: "true"
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: RUN_EMBEDDED_WORKERS
+        value: "true"
+      - key: EMBEDDED_WORKER_COUNT
+        value: "2"
+      - key: WORKER_CONCURRENCY
+        value: "2"
+      - key: WORKER_POLL_INTERVAL_MS
+        value: "200"
+      - key: LEASE_DURATION_MS
+        value: "5000"
+      - key: WORKER_SHUTDOWN_TIMEOUT_MS
+        value: "5000"
+      - key: DEFAULT_MAX_ATTEMPTS
+        value: "3"
+      - key: DEFAULT_BACKOFF_BASE_MS
+        value: "300"
+      - key: DEFAULT_BACKOFF_MAX_MS
+        value: "15000"
+      - key: METRICS_WINDOW_SEC
+        value: "60"
+      - key: LOG_LEVEL
+        value: info
+
+  # Optional dedicated Background Worker pool (requires paid Render plan):
+  # - type: worker
+  #   name: queueops-worker
+  #   runtime: node
+  #   plan: starter
+  #   region: oregon
+  #   buildCommand: npm install --omit=dev --no-audit --no-fund pg@^8.13.1 && npm run build
+  #   startCommand: npm run start:worker
+  #   numInstances: 2
+  #   autoDeploy: true
+  #   envVars:
+  #     - key: NODE_VERSION
+  #       value: 22.16.0
+  #     - key: STORE_DRIVER
+  #       value: postgres
+  #     - key: DATABASE_URL
+  #       fromDatabase:
+  #         name: queueops-db
+  #         property: connectionString
+  #     - key: DATABASE_SSL
+  #       value: "true"
+  #     - key: WORKER_CONCURRENCY
+  #       value: "2"
+  #     - key: LEASE_DURATION_MS
+  #       value: "5000"
+  #     - key: WORKER_SHUTDOWN_TIMEOUT_MS
+  #       value: "5000"
+  #     - key: LOG_LEVEL
+  #       value: info

@@ -1,0 +1,22 @@
+{
+  "name": "distributed-job-queue",
+  "version": "1.0.0",
+  "description": "Durable distributed job queue and worker pool with idempotency, retries, backoff, DLQ, lease-expiry recovery, metrics, and graceful shutdown.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "build": "node scripts/check-syntax.js",
+    "start": "node --disable-warning=ExperimentalWarning src/cli/api.js",
+    "start:api": "node --disable-warning=ExperimentalWarning src/cli/api.js",
+    "start:worker": "node --disable-warning=ExperimentalWarning src/cli/worker.js",
+    "start:cluster": "node --disable-warning=ExperimentalWarning src/cli/cluster.js",
+    "demo:load": "node --disable-warning=ExperimentalWarning src/cli/loadDemo.js",
+    "demo:kill": "node --disable-warning=ExperimentalWarning src/cli/workerKillDemo.js",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 tests/*.test.js"
+  },
+  "optionalDependencies": {
+    "pg": "^8.13.1"
+  }
+}

@@ -1,0 +1,60 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: queue
+      POSTGRES_PASSWORD: queue_dev_password
+      POSTGRES_DB: jobqueue
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql/postgres_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U queue -d jobqueue"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    environment:
+      STORE_DRIVER: postgres
+      DATABASE_URL: postgres://queue:queue_dev_password@postgres:5432/jobqueue
+      API_HOST: 0.0.0.0
+      API_PORT: 3000
+      LEASE_DURATION_MS: 5000
+      DEFAULT_MAX_ATTEMPTS: 3
+      DEFAULT_BACKOFF_BASE_MS: 300
+      DEFAULT_BACKOFF_MAX_MS: 15000
+      LOG_LEVEL: info
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build: .
+    command: ["node", "--disable-warning=ExperimentalWarning", "src/cli/worker.js"]
+    environment:
+      STORE_DRIVER: postgres
+      DATABASE_URL: postgres://queue:queue_dev_password@postgres:5432/jobqueue
+      WORKER_CONCURRENCY: 2
+      WORKER_POLL_INTERVAL_MS: 150
+      LEASE_DURATION_MS: 5000
+      WORKER_SHUTDOWN_TIMEOUT_MS: 5000
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      replicas: 3
+
+volumes:
+  pgdata:

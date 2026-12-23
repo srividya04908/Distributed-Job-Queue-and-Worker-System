@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QueueOps — Distributed Job Queue &amp; Worker Console</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo-mark" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div>
+          <h1>QueueOps <span class="brand-sub">Distributed Job Queue</span></h1>
+          <p class="subtitle">At-least-once delivery &middot; Lease fencing &middot; Exponential backoff &middot; DLQ</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div id="store-pill" class="pill pill-muted">
+          <span class="dot"></span>
+          <span>Connecting…</span>
+        </div>
+        <label class="select-inline" title="Throughput measurement window">
+          <span>Window</span>
+          <select id="window-select">
+            <option value="60" selected>60s</option>
+            <option value="300">5m</option>
+            <option value="3600">1h</option>
+          </select>
+        </label>
+        <button id="toggle-poll-btn" class="btn btn-ghost" type="button">
+          <span id="poll-indicator" class="pulse-dot"></span>
+          <span id="poll-label">Live 2s</span>
+        </button>
+        <button id="refresh-btn" class="btn btn-secondary" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid" aria-label="Key metrics">
+      <article class="kpi-card">
+        <div class="kpi-label">Queue Depth</div>
+        <div class="kpi-value" id="kpi-depth">—</div>
+        <div class="kpi-meta" id="kpi-depth-meta">ready / backoff / running</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Completed / Min</div>
+        <div class="kpi-value text-emerald" id="kpi-throughput">—</div>
+        <div class="kpi-meta" id="kpi-throughput-meta">window: 60s</div>
+      </article>
+
+      <article class="kpi-card" title="failed_attempts / (completed_attempts + failed_attempts)">
+        <div class="kpi-label">Failure Rate</div>
+        <div class="kpi-value" id="kpi-failure-rate">—</div>
+        <div class="kpi-meta" id="kpi-failure-meta">0 / 0 finished attempts</div>
+      </article>
+
+      <article class="kpi-card" title="attempts_with_attempt_number_gt_1 / total_attempts">
+        <div class="kpi-label">Retry Rate</div>
+        <div class="kpi-value" id="kpi-retry-rate">—</div>
+        <div class="kpi-meta" id="kpi-retry-meta">0 / 0 total attempts</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Dead-Letter Queue</div>
+        <div class="kpi-value text-rose" id="kpi-dlq">—</div>
+        <div class="kpi-meta" id="kpi-dlq-meta">DLQ rate: 0%</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Recoveries / Dedup</div>
+        <div class="kpi-value text-amber" id="kpi-recovery">—</div>
+        <div class="kpi-meta" id="kpi-recovery-meta">dups: 0 &middot; effect dedups: 0</div>
+      </article>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="Dashboard sections">
+      <button class="tab active" data-tab="overview" role="tab" aria-selected="true" type="button">Overview</button>
+      <button class="tab" data-tab="jobs" role="tab" aria-selected="false" type="button">Jobs</button>
+      <button class="tab" data-tab="dlq" role="tab" aria-selected="false" type="button">
+        Dead-Letter Queue <span id="dlq-tab-badge" class="badge badge-rose">0</span>
+      </button>
+      <button class="tab" data-tab="submit" role="tab" aria-selected="false" type="button">Submit Job</button>
+    </nav>
+
+    <main>
+      <!-- OVERVIEW TAB -->
+      <section id="tab-overview" class="tab-panel active">
+        <div class="two-col">
+          <div class="panel">
+            <div class="panel-header">
+              <h2>Queue Breakdown &amp; Attempts</h2>
+              <span class="muted mono" id="last-updated">—</span>
+            </div>
+            <div class="stacked-bar" id="status-bar" aria-label="Job status distribution"></div>
+            <div class="legend" id="status-legend"></div>
+
+            <div class="divider"></div>
+            <h3 class="subhead">Attempt Lifecycle Counts</h3>
+            <div class="mini-grid" id="attempt-counts-grid"></div>
+
+            <div class="divider"></div>
+            <h3 class="subhead">Metric Formulas</h3>
+            <div class="formula-list" id="formula-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h2>Worker Pool</h2>
+              <div id="worker-summary-pills" class="pill-group"></div>
+            </div>
+            <div id="workers-list" class="workers-list"></div>
+          </div>
+        </div>
+
+        <div class="panel panel-spaced">
+          <div class="panel-header">
+            <h2>Recent Jobs</h2>
+            <button class="btn btn-ghost btn-sm" type="button" data-goto-tab="jobs">View all jobs &rarr;</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Job ID</th>
+                  <th>Handler</th>
+                  <th>Status</th>
+                  <th>Attempts</th>
+                  <th>Worker</th>
+                  <th>Updated</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="recent-jobs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- JOBS TAB -->
+      <section id="tab-jobs" class="tab-panel">
+        <div class="panel">
+          <div class="panel-header panel-header-wrap">
+            <h2>All Jobs</h2>
+            <div class="filters">
+              <select id="filter-status" aria-label="Filter by status">
+                <option value="">All statuses</option>
+                <option value="pending">pending</option>
+                <option value="running">running</option>
+                <option value="completed">completed</option>
+                <option value="dead_letter">dead_letter</option>
+              </select>
+              <select id="filter-type" aria-label="Filter by handler type">
+                <option value="">All handlers</option>
+              </select>
+              <button id="apply-filters-btn" class="btn btn-secondary btn-sm" type="button">Apply</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Job ID</th>
+                  <th>Handler</th>
+                  <th>Status</th>
+                  <th>Attempts</th>
+                  <th>Idempotency Key</th>
+                  <th>Worker</th>
+                  <th>Next Retry / Updated</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="jobs-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="pagination">
+            <span class="muted" id="jobs-page-info">—</span>
+            <div class="btn-group">
+              <button id="jobs-prev-btn" class="btn btn-ghost btn-sm" type="button">&larr; Previous</button>
+              <button id="jobs-next-btn" class="btn btn-ghost btn-sm" type="button">Next &rarr;</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DLQ TAB -->
+      <section id="tab-dlq" class="tab-panel">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Dead-Letter Queue (DLQ)</h2>
+              <p class="muted">Jobs that exhausted their retry budget or expired their lease at max attempts.</p>
+            </div>
+            <span class="badge badge-rose" id="dlq-total-badge">0 dead-lettered</span>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Job ID</th>
+                  <th>Handler</th>
+                  <th>Reason</th>
+                  <th>Last Error</th>
+                  <th>Attempts</th>
+                  <th>DLQ Retries</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="dlq-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SUBMIT JOB TAB -->
+      <section id="tab-submit" class="tab-panel">
+        <div class="two-col two-col-submit">
+          <div class="panel">
+            <div class="panel-header">
+              <h2>Submit Asynchronous Job</h2>
+              <span class="muted">POST /jobs</span>
+            </div>
+
+            <div class="preset-row">
+              <span class="muted">Presets:</span>
+              <button class="btn btn-ghost btn-sm" type="button" data-preset="transform">Text Transform</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-preset="math">Prime Count</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-preset="flaky">Flaky (retry)</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-preset="slow">Slow Idempotent</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-preset="fail">Always Fail &rarr; DLQ</button>
+            </div>
+
+            <form id="submit-form" class="form-grid">
+              <label class="field field-full">
+                <span>Handler Type</span>
+                <select id="job-type" required></select>
+                <small id="job-type-desc" class="muted"></small>
+              </label>
+
+              <label class="field field-full">
+                <span>Payload (JSON)</span>
+                <textarea id="job-payload" rows="7" class="mono" spellcheck="false" required></textarea>
+              </label>
+
+              <label class="field field-full">
+                <div class="field-label-row">
+                  <span>Idempotency Key <small class="muted">(optional header)</small></span>
+                  <button id="gen-idem-btn" class="link-btn" type="button">Generate random key</button>
+                </div>
+                <input id="job-idem-key" type="text" placeholder="e.g. demo-order-1001" class="mono" />
+              </label>
+
+              <label class="field">
+                <span>Max Attempts</span>
+                <input id="job-max-attempts" type="number" min="1" max="50" value="3" />
+              </label>
+
+              <label class="field">
+                <span>Backoff Base (ms)</span>
+                <input id="job-backoff-base" type="number" min="20" max="60000" value="300" />
+              </label>
+
+              <label class="field">
+                <span>Backoff Max (ms)</span>
+                <input id="job-backoff-max" type="number" min="50" max="300000" value="15000" />
+              </label>
+
+              <label class="field">
+                <span>Priority (-100..100)</span>
+                <input id="job-priority" type="number" min="-100" max="100" value="0" />
+              </label>
+
+              <div class="field field-full form-actions">
+                <button class="btn btn-primary" type="submit">Submit Job</button>
+                <span class="muted">Tip: submit twice with the same key to see a <code>200</code> idempotent replay, then change the payload for a <code>409</code> conflict.</span>
+              </div>
+            </form>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h2>Last API Response</h2>
+            </div>
+            <div id="submit-result" class="empty-state">
+              Submit a job to inspect the REST response status, job ID, and idempotent replay flag.
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- SLIDE-OVER DETAIL DRAWER -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+  <aside id="job-drawer" class="drawer hidden" aria-label="Job details">
+    <div class="drawer-header">
+      <div>
+        <div class="muted small">JOB DETAILS</div>
+        <h2 id="drawer-title" class="mono">—</h2>
+      </div>
+      <div class="btn-group">
+        <button id="drawer-retry-btn" class="btn btn-danger btn-sm hidden" type="button">Retry from DLQ</button>
+        <button id="drawer-close-btn" class="btn btn-ghost btn-sm" type="button">Close &times;</button>
+      </div>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
