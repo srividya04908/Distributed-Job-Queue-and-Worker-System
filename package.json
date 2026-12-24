@@ -2,6 +2,7 @@
   "name": "distributed-job-queue",
   "version": "1.0.0",
   "description": "Durable distributed job queue and worker pool with idempotency, retries, backoff, DLQ, lease-expiry recovery, metrics, and graceful shutdown.",
+  "homepage": "https://queueops-api.onrender.com",
   "type": "module",
   "engines": {
     "node": ">=22.5.0"

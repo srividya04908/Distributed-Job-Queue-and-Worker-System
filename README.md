@@ -1,5 +1,9 @@
 # Distributed Job Queue and Worker System
 
+**Live Demo (Render):** [https://queueops-api.onrender.com](https://queueops-api.onrender.com)
+
+> **Note:** Hosted on Render's free tier — the first request after inactivity may take ~30–50 seconds while the service wakes up.
+
 A runnable, durable REST job queue API, multi-process worker pool, and built-in **QueueOps** observability dashboard implemented in Node.js 22+. Ready for one-click cloud deployment on **Render** (`render.yaml`), **Docker Compose** (PostgreSQL 16), or zero-dependency local **SQLite WAL**.
 
 ## Screenshots
@@ -193,6 +197,8 @@ Copy `.env.example` or export environment variables directly:
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error`, or `silent` |
 
 ## Deploy on Render (Blueprint — Free Tier Ready)
+
+**Deployed instance:** [https://queueops-api.onrender.com](https://queueops-api.onrender.com) (Health: [`/health`](https://queueops-api.onrender.com/health) · Metrics: [`/metrics?windowSec=60`](https://queueops-api.onrender.com/metrics?windowSec=60))
 
 This repository includes [render.yaml](render.yaml) for one-click cloud deployment:
 
